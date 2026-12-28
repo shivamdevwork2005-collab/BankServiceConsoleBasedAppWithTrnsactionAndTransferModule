@@ -1,0 +1,31 @@
+# Java compiled files
+out/
+*.class
+build/
+target/
+bin/
+
+# Logs
+*.log
+logs/
+
+# IDE settings
+.idea/
+.vscode/
+*.iml
+
+# Secrets and environment files
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+
+# OS files
+Thumbs.db
+.DS_Store

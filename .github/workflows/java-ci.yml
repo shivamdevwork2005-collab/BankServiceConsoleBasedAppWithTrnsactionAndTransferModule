@@ -1,0 +1,134 @@
+
+name: Bank Service - Secure Java CI
+
+on:
+  push:
+    branches:
+      - main
+      - feature/github-actions-ci
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+# Least privilege permissions
+permissions:
+  contents: read
+
+# Avoid duplicate pipeline executions
+concurrency:
+  group: bank-service-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # STAGE 1: SECRET SCANNING
+  security-scan:
+    name: Stage 1 - Secret Scanning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Full Git History
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan Repository for Secrets
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+
+  # STAGE 2: JAVA BUILD AND CODEQL
+  build:
+    name: Stage 2 - Java Build and CodeQL
+    runs-on: ubuntu-24.04
+    needs: security-scan
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      # Checkout
+      - name: Checkout Source Code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Java setup
+      - name: Set Up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Verify environment
+      - name: Verify Java Environment
+        run: |
+          java --version
+          javac --version
+
+      # Initialize CodeQL before compilation
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      # Validate source files
+      - name: Validate Java Source Files
+        run: |
+          PROJECT_DIR="ProjectCopyOfBankServiceWithFinalTransactionsAndCentralisedCode03"
+
+          if [ ! -d "$PROJECT_DIR" ]; then
+            echo "ERROR: Project directory not found"
+            exit 1
+          fi
+
+          find "$PROJECT_DIR" -type f -name "*.java" > sources.txt
+
+          if [ ! -s sources.txt ]; then
+            echo "ERROR: No Java source files found"
+            exit 1
+          fi
+
+          echo "Source files validated:"
+          cat sources.txt
+
+      # Compile application
+      - name: Compile Java Application
+        run: |
+          mkdir -p build/classes
+          javac --release 21 -Xlint:all -d build/classes @sources.txt
+
+      # Verify compilation
+      - name: Verify Build Output
+        run: |
+          if [ -z "$(find build/classes -name '*.class' -print -quit)" ]; then
+            echo "ERROR: Compilation produced no class files"
+            exit 1
+          fi
+
+          echo "Java compilation successful!"
+
+      # Code security analysis
+      - name: Run CodeQL Security Analysis
+        uses: github/codeql-action/analyze@v4
+
+      # Upload build artifact only after successful analysis
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: bank-service-java-build
+          path: build/classes/
+          if-no-files-found: error
+          retention-days: 7
